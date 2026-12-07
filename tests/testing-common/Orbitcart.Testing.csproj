@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared test helpers: in-memory API host per test class, JWT tokens, JSON options -->
+  <PropertyGroup>
+    <RootNamespace>Orbitcart.Testing</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\building-blocks\Orbitcart.BuildingBlocks.csproj" />
+  </ItemGroup>
+
+</Project>
