@@ -198,6 +198,51 @@ public sealed class OrderApiTests : IClassFixture<OrderApiFactory>
     }
 
     [Fact]
+    public async Task Fulfilment_updates_the_shipment_in_step_with_the_order()
+    {
+        CartWith(30m, 1);
+        var order = await PlaceAsync();
+        var admin = _factory.CreateAdminClient();
+
+        await admin.PatchJsonAsync($"/api/orders/{order.Id}/status", new { status = "Shipped" });
+        await admin.PatchJsonAsync($"/api/orders/{order.Id}/status", new { status = "Delivered" });
+
+        var shipmentId = order.ShipmentId!.Value;
+        Assert.Equal([(shipmentId, "InTransit"), (shipmentId, "Delivered")], _downstream.ShipmentUpdates);
+    }
+
+    [Fact]
+    public async Task Shipping_outage_leaves_the_order_unchanged_so_admin_can_retry()
+    {
+        CartWith(30m, 1);
+        var order = await PlaceAsync();
+        var admin = _factory.CreateAdminClient();
+        _downstream.ShippingServiceDown = true;
+
+        var failed = await admin.PatchJsonAsync($"/api/orders/{order.Id}/status", new { status = "Shipped" });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        var unchanged = await (await admin.GetAsync($"/api/orders/{order.Id}")).ReadAsAsync<OrderResponse>();
+        Assert.Equal(OrderStatus.Paid, unchanged.Status);
+
+        _downstream.ShippingServiceDown = false;
+        Assert.Equal(HttpStatusCode.OK, (await admin.PatchJsonAsync($"/api/orders/{order.Id}/status", new { status = "Shipped" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Order_without_a_shipment_cannot_be_marked_shipped()
+    {
+        CartWith(10m, 1);
+        _downstream.ShippingServiceDown = true;
+        var order = await PlaceAsync(); // paid, but the shipment could not be created
+        _downstream.ShippingServiceDown = false;
+
+        var response = await _factory.CreateAdminClient().PatchJsonAsync($"/api/orders/{order.Id}/status", new { status = "Shipped" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Empty(_downstream.ShipmentUpdates);
+    }
+
+    [Fact]
     public async Task Orders_are_private_to_their_customer()
     {
         CartWith(10m, 1);

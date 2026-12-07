@@ -38,6 +38,9 @@ public interface IPaymentClient
 public interface IShippingClient
 {
     Task<Guid> CreateShipmentAsync(Guid orderId, ShippingAddress address, CancellationToken ct);
+
+    /// <summary>Moves the shipment forward (InTransit, Delivered). A shipment already at or past that status counts as done.</summary>
+    Task UpdateStatusAsync(Guid shipmentId, string status, string note, CancellationToken ct);
 }
 
 public interface INotificationClient
@@ -134,6 +137,17 @@ public sealed class ShippingClient(HttpClient http) : IShippingClient
         using var response = await http.PostAsJsonAsync("/api/shipments", new { orderId, address }, ct);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ShipmentDto>(ct))!.Id;
+    }
+
+    public async Task UpdateStatusAsync(Guid shipmentId, string status, string note, CancellationToken ct)
+    {
+        using var response = await http.PostAsJsonAsync($"/api/shipments/{shipmentId}/events", new { status, note }, ct);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            return; // shipments only move forward: 409 means it is already at (or past) this status, e.g. on a retry
+        }
+
+        response.EnsureSuccessStatusCode();
     }
 }
 

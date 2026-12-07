@@ -237,6 +237,15 @@
             "url": "{{orderUrl}}/api/orders/{{orderId}}/status",
             "body": { "mode": "raw", "raw": "{ \"status\": \"Shipped\" }" }
           }
+        },
+        {
+          "name": "Shipment follows the order",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('shipment in transit', () => pm.expect(pm.response.json().status).to.eql('InTransit'));"] } }],
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] },
+            "url": "{{shippingUrl}}/api/shipments/by-order/{{orderId}}"
+          }
         }
       ]
     },
