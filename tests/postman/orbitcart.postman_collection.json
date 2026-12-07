@@ -1,0 +1,285 @@
+{
+  "info": {
+    "name": "Orbitcart end-to-end",
+    "description": "Happy path through all 12 services: register, browse, cart, checkout, payment, shipment, review, notifications and reports.\n\nRequires the seed data from database/scripts and an admin user (Seed:AdminEmail / Seed:AdminPassword).\nRun: newman run tests/postman/orbitcart.postman_collection.json -e tests/postman/local.postman_environment.json --env-var adminPassword=<secret>",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('customerEmail')) {",
+          "  pm.collectionVariables.set('customerEmail', `customer-${Date.now()}@orbitcart.test`);",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "customerEmail", "value": "" },
+    { "key": "customerPassword", "value": "Passw0rd!2026" },
+    { "key": "customerToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "productId", "value": "22222222-0000-0000-0000-000000000004" },
+    { "key": "orderId", "value": "" },
+    { "key": "trackingNumber", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Health",
+      "item": [
+        {
+          "name": "identity-api ready",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('ready', () => pm.response.to.have.status(200));"] } }],
+          "request": { "method": "GET", "url": "{{identityUrl}}/health/ready" }
+        },
+        {
+          "name": "order-api ready",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('ready', () => pm.response.to.have.status(200));"] } }],
+          "request": { "method": "GET", "url": "{{orderUrl}}/health/ready" }
+        }
+      ]
+    },
+    {
+      "name": "1. Identity",
+      "item": [
+        {
+          "name": "Register customer",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{identityUrl}}/api/auth/register",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\",\n  \"displayName\": \"Jane Citizen\"\n}" }
+          }
+        },
+        {
+          "name": "Login customer",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 OK with token', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.accessToken).to.be.a('string');",
+            "  pm.collectionVariables.set('customerToken', body.accessToken);",
+            "});"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{identityUrl}}/api/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}" }
+          }
+        },
+        {
+          "name": "Login admin",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('admin token', () => {",
+            "  pm.response.to.have.status(200);",
+            "  pm.collectionVariables.set('adminToken', pm.response.json().accessToken);",
+            "});"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{identityUrl}}/api/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}" }
+          }
+        },
+        {
+          "name": "Who am I",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('customer role', () => pm.expect(pm.response.json().role).to.eql('customer'));"
+          ] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] }, "url": "{{identityUrl}}/api/users/me" }
+        }
+      ]
+    },
+    {
+      "name": "2. Browse",
+      "item": [
+        {
+          "name": "Search products",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('seeded products exist', () => pm.expect(pm.response.json().totalCount).to.be.above(0));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{catalogUrl}}/api/products?search=Earbuds" }
+        },
+        {
+          "name": "Get price (with discount)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('final price <= base price', () => {",
+            "  const p = pm.response.json();",
+            "  pm.expect(p.finalPrice).to.be.at.most(p.basePrice);",
+            "});"
+          ] } }],
+          "request": { "method": "GET", "url": "{{pricingUrl}}/api/prices/{{productId}}" }
+        },
+        {
+          "name": "Get stock",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('in stock', () => pm.expect(pm.response.json().available).to.be.above(0));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{inventoryUrl}}/api/stock/{{productId}}" }
+        }
+      ]
+    },
+    {
+      "name": "3. Customer profile",
+      "item": [
+        {
+          "name": "Create profile",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }],
+          "request": {
+            "method": "PUT",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{customerUrl}}/api/customers/me",
+            "body": { "mode": "raw", "raw": "{\n  \"firstName\": \"Jane\",\n  \"lastName\": \"Citizen\",\n  \"phone\": \"+61400123456\"\n}" }
+          }
+        },
+        {
+          "name": "Add address",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 default address', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().isDefault).to.be.true; });"] } }],
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{customerUrl}}/api/customers/me/addresses",
+            "body": { "mode": "raw", "raw": "{\n  \"label\": \"Home\",\n  \"recipientName\": \"Jane Citizen\",\n  \"line1\": \"1 George St\",\n  \"city\": \"Sydney\",\n  \"state\": \"NSW\",\n  \"postalCode\": \"2000\",\n  \"country\": \"AU\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Cart and checkout",
+      "item": [
+        {
+          "name": "Add to cart",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('item in cart', () => {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json().itemCount).to.eql(2);",
+            "});"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{cartUrl}}/api/cart/items",
+            "body": { "mode": "raw", "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 2\n}" }
+          }
+        },
+        {
+          "name": "Checkout",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('order paid', () => {",
+            "  pm.response.to.have.status(201);",
+            "  const order = pm.response.json();",
+            "  pm.expect(order.status).to.eql('Paid');",
+            "  pm.collectionVariables.set('orderId', order.id);",
+            "});"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{orderUrl}}/api/orders",
+            "body": { "mode": "raw", "raw": "{\n  \"shippingAddress\": {\n    \"recipientName\": \"Jane Citizen\",\n    \"line1\": \"1 George St\",\n    \"city\": \"Sydney\",\n    \"state\": \"NSW\",\n    \"postalCode\": \"2000\",\n    \"country\": \"AU\"\n  },\n  \"paymentToken\": \"tok_visa\"\n}" }
+          }
+        },
+        {
+          "name": "Cart is empty after checkout",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('cart cleared', () => pm.expect(pm.response.json().items.length).to.eql(0));"] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] }, "url": "{{cartUrl}}/api/cart" }
+        },
+        {
+          "name": "Get order",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('history Pending -> Paid', () => pm.expect(pm.response.json().history.map(h => h.to)).to.eql(['Pending', 'Paid']));"
+          ] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] }, "url": "{{orderUrl}}/api/orders/{{orderId}}" }
+        }
+      ]
+    },
+    {
+      "name": "5. Payment and shipping",
+      "item": [
+        {
+          "name": "Payment for order",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('succeeded', () => pm.expect(pm.response.json().status).to.eql('Succeeded'));"] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] }, "url": "{{paymentUrl}}/api/payments/by-order/{{orderId}}" }
+        },
+        {
+          "name": "Shipment for order",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('shipment created', () => {",
+            "  const s = pm.response.json();",
+            "  pm.expect(s.status).to.eql('Created');",
+            "  pm.collectionVariables.set('trackingNumber', s.trackingNumber);",
+            "});"
+          ] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] }, "url": "{{shippingUrl}}/api/shipments/by-order/{{orderId}}" }
+        },
+        {
+          "name": "Public tracking",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('no address exposed', () => pm.expect(pm.response.text()).to.not.include('George St'));"] } }],
+          "request": { "method": "GET", "url": "{{shippingUrl}}/api/shipments/track/{{trackingNumber}}" }
+        },
+        {
+          "name": "Admin marks order shipped",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('shipped', () => pm.expect(pm.response.json().status).to.eql('Shipped'));"] } }],
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{orderUrl}}/api/orders/{{orderId}}/status",
+            "body": { "mode": "raw", "raw": "{ \"status\": \"Shipped\" }" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Reviews",
+      "item": [
+        {
+          "name": "Write review",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('201 Created', () => pm.response.to.have.status(201));"] } }],
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{customerToken}}" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{reviewUrl}}/api/products/{{productId}}/reviews",
+            "body": { "mode": "raw", "raw": "{\n  \"rating\": 5,\n  \"title\": \"Great sound\",\n  \"comment\": \"Battery lasts all week.\"\n}" }
+          }
+        },
+        {
+          "name": "Product rating",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('has ratings', () => pm.expect(pm.response.json().count).to.be.above(0));"] } }],
+          "request": { "method": "GET", "url": "{{reviewUrl}}/api/products/{{productId}}/rating" }
+        }
+      ]
+    },
+    {
+      "name": "7. Back office (admin)",
+      "item": [
+        {
+          "name": "Notifications for order",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('confirmation queued or sent', () => pm.expect(pm.response.json().totalCount).to.be.above(0));"] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] }, "url": "{{notificationUrl}}/api/notifications?correlationId={{orderId}}" }
+        },
+        {
+          "name": "Sales summary",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('revenue recorded', () => pm.expect(pm.response.json().revenue).to.be.above(0));"] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] }, "url": "{{reportingUrl}}/api/reports/summary" }
+        },
+        {
+          "name": "Daily sales",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('200 OK', () => pm.response.to.have.status(200));"] } }],
+          "request": { "method": "GET", "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}" }] }, "url": "{{reportingUrl}}/api/reports/daily-sales" }
+        }
+      ]
+    }
+  ]
+}
