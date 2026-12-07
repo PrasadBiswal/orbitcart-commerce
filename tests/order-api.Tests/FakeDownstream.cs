@@ -17,6 +17,7 @@ public sealed class FakeDownstream : ICartClient, IInventoryClient, IPaymentClie
     public List<Guid> Released { get; } = [];
     public List<Guid> Refunded { get; } = [];
     public List<Guid> Shipments { get; } = [];
+    public List<(Guid ShipmentId, string Status)> ShipmentUpdates { get; } = [];
     public List<string> Emails { get; } = [];
     public List<Guid> SalesRecorded { get; } = [];
     public List<Guid> SalesCancelled { get; } = [];
@@ -32,6 +33,7 @@ public sealed class FakeDownstream : ICartClient, IInventoryClient, IPaymentClie
         Released.Clear();
         Refunded.Clear();
         Shipments.Clear();
+        ShipmentUpdates.Clear();
         Emails.Clear();
         SalesRecorded.Clear();
         SalesCancelled.Clear();
@@ -91,6 +93,17 @@ public sealed class FakeDownstream : ICartClient, IInventoryClient, IPaymentClie
         var id = Guid.NewGuid();
         Shipments.Add(id);
         return Task.FromResult(id);
+    }
+
+    public Task UpdateStatusAsync(Guid shipmentId, string status, string note, CancellationToken ct)
+    {
+        if (ShippingServiceDown)
+        {
+            throw new HttpRequestException("shipping-api unreachable");
+        }
+
+        ShipmentUpdates.Add((shipmentId, status));
+        return Task.CompletedTask;
     }
 
     public Task SendEmailAsync(string recipient, string subject, string body, Guid correlationId, CancellationToken ct)

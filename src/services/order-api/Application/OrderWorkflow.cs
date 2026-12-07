@@ -144,7 +144,11 @@ public sealed class OrderWorkflow(
         return WorkflowResult.Success(order);
     }
 
-    /// <summary>Admin moves a paid order along fulfilment: Shipped → Delivered.</summary>
+    /// <summary>
+    /// Admin moves a paid order along fulfilment: Shipped → Delivered.
+    /// The shipment in shipping-api is updated first, so the two services never disagree:
+    /// if shipping-api is down, the order is left unchanged (503) and the admin can retry.
+    /// </summary>
     public async Task<WorkflowResult> AdvanceAsync(Domain.Order order, OrderStatus next, CancellationToken ct)
     {
         if (next is not (OrderStatus.Shipped or OrderStatus.Delivered))
@@ -156,6 +160,14 @@ public sealed class OrderWorkflow(
         {
             return WorkflowResult.Fail(StatusCodes.Status409Conflict, $"An order that is {order.Status} cannot become {next}.");
         }
+
+        if (order.ShipmentId is not { } shipmentId)
+        {
+            return WorkflowResult.Fail(StatusCodes.Status409Conflict, $"Order {order.OrderNumber} has no shipment, so it cannot be marked {next}.");
+        }
+
+        var shipmentStatus = next == OrderStatus.Shipped ? "InTransit" : "Delivered";
+        await shipping.UpdateStatusAsync(shipmentId, shipmentStatus, $"Order marked {next} by admin", ct);
 
         order.TransitionTo(next, $"Marked {next} by admin", Now);
         await db.SaveChangesAsync(ct);

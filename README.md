@@ -45,7 +45,7 @@ docs/adr/                   architecture decision records
 
 ```powershell
 dotnet build Orbitcart.sln
-dotnet test --solution Orbitcart.sln        # 98 tests, no database needed (EF InMemory)
+dotnet test --solution Orbitcart.sln        # 101 tests, no database needed (EF InMemory)
 ```
 
 ## Run a service locally
