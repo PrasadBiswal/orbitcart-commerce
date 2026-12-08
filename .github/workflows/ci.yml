@@ -1,0 +1,75 @@
+# CI for every pull request: checks only the services the PR changed.
+name: ci
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Find changed services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.detect.outputs.services }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed services
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          shared='^(src/building-blocks/|tests/testing-common/|tests/Directory\.Build\.props|Directory\.(Build|Packages)\.props|global\.json|nuget\.config|Dockerfile|\.dockerignore|\.github/workflows/ci\.yml)'
+          if echo "$changed" | grep -qE "$shared"; then
+            services=$(ls src/services)
+          else
+            services=$(echo "$changed" | sed -nE 's#^(src/services|tests)/([a-z]+-api)(\.Tests)?/.*#\2#p' | sort -u)
+          fi
+          json=$(printf '%s\n' $services | jq -R . | jq -cs 'map(select(length > 0))')
+          echo "services=$json" >> "$GITHUB_OUTPUT"
+          echo "Services to check: $json"
+
+  service-ci:
+    name: ${{ matrix.service }}
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    permissions:
+      contents: read
+      security-events: write
+    uses: PrasadBiswal/orbitcart-platform-pipelines/.github/workflows/dotnet-service-ci.yml@dev
+    with:
+      service-name: ${{ matrix.service }}
+
+  ci-result:
+    name: CI result
+    needs: [changes, service-ci]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check all results
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SERVICES: ${{ needs.service-ci.result }}
+        run: |
+          echo "changes: $CHANGES, service-ci: $SERVICES"
+          if [ "$CHANGES" != "success" ]; then exit 1; fi
+          if [ "$SERVICES" = "failure" ] || [ "$SERVICES" = "cancelled" ]; then exit 1; fi
