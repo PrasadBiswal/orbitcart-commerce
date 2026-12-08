@@ -1,0 +1,26 @@
+# Build artifacts & IDEs
+**/bin
+**/obj
+**/.vs
+**/.vscode
+**/.idea
+**/*.user
+
+# Local secrets & environment files
+**/secrets.json
+**/appsettings.*.local.json
+**/.env*
+
+# Repo, CI, docs & non-service folders
+.git
+.github
+tests
+database
+docs
+*.md
+*.bak
+Dockerfile*
+docker-compose*
+**/appsettings.Development.json
+**/Properties/launchSettings.json
+**/*.pfx
