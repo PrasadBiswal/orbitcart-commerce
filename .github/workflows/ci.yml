@@ -54,7 +54,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: PrasadBiswal/orbitcart-platform-pipelines/.github/workflows/dotnet-service-ci.yml@dev
+    uses: PrasadBiswal/orbitcart-platform-pipelines/.github/workflows/dotnet-service-ci.yml@main
     with:
       service-name: ${{ matrix.service }}
 
