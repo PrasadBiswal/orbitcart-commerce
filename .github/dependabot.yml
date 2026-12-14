@@ -7,3 +7,12 @@ updates:
     target-branch: "dev"                   # its PRs go to dev, like yours
     commit-message:
       prefix: "ci"                         # its PR titles start with "ci:"
+
+  - package-ecosystem: "nuget"             # NuGet packages in Directory.Packages.props
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    target-branch: "dev"
+    groups:
+      nuget-packages:                      # one PR per week for all package updates, not one per package
+        patterns: ["*"]
