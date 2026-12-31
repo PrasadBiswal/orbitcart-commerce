@@ -2,6 +2,8 @@
   <!-- Central package management: every version is pinned here, projects reference packages without versions -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- A PackageVersion below also pins that package when it arrives as a dependency of another package -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup Label="Data">
@@ -24,6 +26,11 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.Prometheus.AspNetCore" Version="1.21.0-beta.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="Security pins">
+    <!-- Comes in through Microsoft.IdentityModel.Tokens; 10.0.0-10.0.15 have CVE-2026-128145 (GHSA-jhxf-6qff-p2jg) -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">
